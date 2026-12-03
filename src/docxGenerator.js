@@ -349,7 +349,7 @@ export async function generateDocx(form) {
     }),
   ];
 
-  console.log("[DocGen] mapImages:", (form.mapImages || []).map(i => ({ name: i.name, hasData: !!i.data, isPdf: i.isPdf })));
+  console.log("[DocGen] mapImages:", (form.mapImages || []).map(i => ({ name: i.name, hasData: !!i.data, isPdf: i.isPdf, width: i.width, naturalW: i.naturalW, naturalH: i.naturalH })));
   for (const img of (form.mapImages || [])) {
     try {
       if (img.isPdf) {
@@ -357,22 +357,35 @@ export async function generateDocx(form) {
         mapChildren.push(P([Tb("📄 "), T(img.name || "Document PDF")], { spacing: { before: 100, after: 60 } }));
         continue;
       }
+      if (!img.data) {
+        console.warn("[DocGen] Skipping image with no data:", img.name);
+        continue;
+      }
       const base64 = img.data.split(",")[1];
+      if (!base64) {
+        console.warn("[DocGen] Skipping image with invalid data format:", img.name);
+        continue;
+      }
       const binary = atob(base64);
       const bytes  = new Uint8Array(binary.length);
       for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
       const ext = (img.name || "map.png").split(".").pop().toLowerCase();
       const maxDocW = 460; // max width in points at 100%
-      const pxW = Math.round((img.width / 100) * maxDocW);
+      // Fall back to 80% width if img.width is missing/zero
+      const widthPct = (img.width && img.width > 0) ? img.width : 80;
+      const pxW = Math.round((widthPct / 100) * maxDocW);
       // Use stored natural dimensions to preserve aspect ratio
       const ratio = (img.naturalW && img.naturalH) ? (img.naturalH / img.naturalW) : 1;
-      const pxH = Math.round(pxW * ratio);
+      const pxH = Math.max(1, Math.round(pxW * ratio));
+      console.log("[DocGen] Embedding image:", img.name, "size:", pxW, "x", pxH);
       mapChildren.push(P([new ImageRun({
         data: bytes,
         type: { png: "png", jpg: "jpg", jpeg: "jpg", gif: "gif", webp: "webp" }[ext] || "png",
         transformation: { width: pxW, height: pxH },
       })], { spacing: { before: 100, after: 60 } }));
-    } catch(e) { /* skip */ }
+    } catch(e) {
+      console.error("[DocGen] Failed to embed image:", img.name, e.message);
+    }
   }
 
   // ── Documents joints ───────────────────────────────────────────────────────
